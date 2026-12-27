@@ -12,4 +12,11 @@ set "GIT_CONFIG_GLOBAL=%S%\gitconfig"
 set "GIT_TERMINAL_PROMPT=0"
 set "GCM_INTERACTIVE=never"
 cd /d "%~dp0projects\%P%"
+rem Not logged in yet: keep the default browser closed. Press c to copy the login URL.
+call claude auth status >nul 2>&1
+if errorlevel 1 (
+    set "BROWSER=%~dp0_no-browser.cmd"
+    echo Claude login: press c to copy the URL, then paste it into an incognito window.
+    pause
+)
 claude --settings "%S%\claude-settings.json"
