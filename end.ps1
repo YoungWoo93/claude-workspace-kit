@@ -1,7 +1,8 @@
 ﻿# 공용 PC 작업 종료: 저장 확인 후 개인 정보 삭제
 #   -DiscardWork : 푸시하지 않은 작업이 있어도 삭제
 #   -TestMode    : 격리된 가짜 프로필에서 시험할 때만 사용
-param([switch]$DiscardWork, [switch]$TestMode)
+#   -FromHook    : 종료 훅이 띄운 경우. Claude 가 완전히 꺼질 때까지 잠시 기다림
+param([switch]$DiscardWork, [switch]$FromHook, [switch]$TestMode)
 $ErrorActionPreference = 'Stop'
 
 $root   = Join-Path $PSScriptRoot '.session'
@@ -13,6 +14,10 @@ if (-not (Test-Path $marker)) { Write-Host "세션 정보가 없습니다: $mark
 $session = Get-Content $marker -Raw -Encoding UTF8 | ConvertFrom-Json
 
 # 1. Claude 가 켜져 있으면 지운 파일을 다시 만들므로 중단
+if ($FromHook) {
+    Write-Host 'Claude 세션이 끝났습니다. 계속 작업하려면 이 창을 닫으세요. 아무것도 삭제되지 않습니다.'
+    for ($i = 0; $i -lt 20 -and (Get-Process claude -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+}
 if (-not $TestMode -and (Get-Process claude -ErrorAction SilentlyContinue)) {
     Write-Host 'Claude 가 아직 실행 중입니다. 모든 Claude 창을 /exit 로 종료한 뒤 다시 실행하세요.' -ForegroundColor Yellow
     exit 1
@@ -52,6 +57,8 @@ $targets = @(
     (Join-Path $env:USERPROFILE '.claude')
     (Join-Path $env:USERPROFILE '.claude.json')
     (Join-Path $env:USERPROFILE '.claude.json.backup')
+    (Join-Path $env:USERPROFILE '.cache\claude')
+    (Join-Path $env:USERPROFILE '.local\state\claude')
     (Join-Path $env:LOCALAPPDATA 'claude-cli-nodejs')
     (Join-Path $env:LOCALAPPDATA 'Temp\claude')
 ) | Where-Object { Test-Path -LiteralPath $_ }

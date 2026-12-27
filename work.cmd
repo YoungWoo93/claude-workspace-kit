@@ -12,4 +12,4 @@ set "GIT_CONFIG_GLOBAL=%S%\gitconfig"
 set "GIT_TERMINAL_PROMPT=0"
 set "GCM_INTERACTIVE=never"
 cd /d "%~dp0projects\%P%"
-claude
+claude --settings "%S%\claude-settings.json"

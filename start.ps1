@@ -68,6 +68,12 @@ Install-Tool 'cli/cli' '^gh_[\d.]+_windows_amd64\.zip$' (Join-Path $tools 'gh')
 
 # 3. 토큰과 git 설정이 모두 .session 안에만 저장되도록 환경 지정
 . (Join-Path $PSScriptRoot 'env.ps1')
+# work.cmd 로 연 세션에만 적용되는 종료 훅
+$hook = @{ type = 'command'; command = 'powershell.exe'; timeout = 15
+    args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'session-end.ps1')) }
+$json = @{ hooks = @{ SessionEnd = @(@{ hooks = @($hook) }) } } | ConvertTo-Json -Depth 8
+[IO.File]::WriteAllText((Join-Path $root 'claude-settings.json'), $json)
+
 git --version; Assert-Exit 'git'
 gh --version | Select-Object -First 1
 if ($ToolsOnly) { return }

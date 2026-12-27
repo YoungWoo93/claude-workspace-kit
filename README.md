@@ -16,7 +16,7 @@
 
 1. Claude에게 "작업 종료"라고 말해 진행 상황을 기록하고 푸시합니다.
 2. 모든 Claude 창을 `/exit`로 종료합니다.
-3. `end.cmd`를 실행하고, 표시된 계정과 목록을 확인한 뒤 `DELETE`를 입력합니다.
+3. 자동으로 뜨는 확인 창에서 계정과 목록을 확인한 뒤 `DELETE`를 입력합니다. 계속 작업하려면 창을 그냥 닫으면 됩니다. 창이 뜨지 않으면 `end.cmd`를 직접 실행하세요.
 4. 브라우저에서 GitHub와 claude.ai를 로그아웃하고, 키트 폴더를 삭제합니다.
 
 푸시하지 않은 작업이 있으면 삭제하지 않고 멈춥니다.
@@ -27,8 +27,8 @@
 
 - `projects\`: 받은 코드 전체
 - `.session\`: GitHub 토큰, git 설정, 휴대용 도구
-- `%USERPROFILE%\.claude`, `.claude.json`: 이 Windows 계정의 Claude 로그인과 대화 기록 전체
-- Claude 임시 파일과 캐시
+- `%USERPROFILE%\.claude`, `.claude.json`: 이 Windows 계정의 Claude 로그인, 대화 기록, 메모리 전체
+- Claude 스크래치패드, 임시 파일, 캐시
 - 세션 시작 후 추가된 GitHub 자격 증명과 PowerShell 명령 기록
 
 시작 전부터 있던 자격 증명은 건드리지 않습니다. 디스크를 덮어써 복구를 막는 기능은 없습니다. 공용 PC에 남은 키트는 다른 사람이 바꿨을 수 있으니, 매번 새로 받으세요.
