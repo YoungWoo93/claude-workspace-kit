@@ -21,6 +21,8 @@
 
 푸시하지 않은 작업이 있으면 삭제하지 않고 멈춥니다.
 
+`end.cmd`는 PC에 저장된 GitHub 토큰 파일을 지우지만 토큰 자체를 무효화하지는 않습니다. PC가 의심스럽다면 https://github.com/settings/applications 에서 **GitHub CLI**를 Revoke하세요. 다른 PC의 로그인도 함께 풀립니다.
+
 ## 삭제 범위
 
 - `projects\`: 받은 코드 전체

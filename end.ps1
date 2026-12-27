@@ -102,4 +102,5 @@ if ($left.Count) {
 }
 Write-Host '삭제 완료. 남은 항목이 없습니다.' -ForegroundColor Green
 Write-Host '브라우저에서 직접 할 일: GitHub 와 claude.ai 로그아웃, 시크릿 창 모두 닫기'
-Write-Host "키트 폴더에는 개인 정보가 없습니다. 필요 없으면 직접 삭제하세요: $PSScriptRoot"
+Write-Host '토큰까지 무효화하려면: https://github.com/settings/applications 에서 GitHub CLI 를 Revoke (다른 PC 의 로그인도 함께 풀림)'
+Write-Host "마지막으로 키트 폴더를 직접 삭제하세요: $PSScriptRoot"

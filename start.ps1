@@ -87,21 +87,34 @@ git config --global init.defaultBranch main
 Write-Host "GitHub 계정: $($me.login)"
 
 # 5. 저장소 준비
+function Add-Template([string]$Path) {
+    Copy-Item (Join-Path $PSScriptRoot 'template\*') $Path -Recurse -Force
+    git -C $Path add -A; Assert-Exit 'git add'
+    git -C $Path commit -q -m 'Initial project setup'; Assert-Exit 'git commit'
+}
+function Test-Commit([string]$Path) { return [bool]@(git -C $Path for-each-ref --count=1 refs/heads refs/remotes).Count }
+
 $project = Join-Path $projects $name
-if (Test-Path $project) {
-    Write-Host '이미 받은 저장소입니다. 최신 상태로 갱신합니다.'
-    git -C $project pull --ff-only; Assert-Exit 'git pull'
-} elseif ($New) {
-    New-Item -ItemType Directory $project | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot 'template\*') $project -Recurse -Force
-    git -C $project init; Assert-Exit 'git init'
-    git -C $project add -A; Assert-Exit 'git add'
-    git -C $project commit -m 'Initial project setup'; Assert-Exit 'git commit'
+if ($New) {
+    # 이전 실행이 중간에 실패했어도 이어서 진행할 수 있게 단계별로 확인
+    if ((Test-Path $project) -and @(git -C $project remote).Count) { throw "이미 준비된 프로젝트입니다. -Repo $($me.login)/$New 를 사용하세요." }
+    $existing = @(gh repo list --limit 1000 --json name --jq '.[].name'); Assert-Exit '저장소 목록 조회'
+    if ($existing -contains $New) { throw "GitHub 에 $New 저장소가 이미 있습니다. -Repo $($me.login)/$New 를 사용하세요." }
+    if (-not (Test-Path $project)) { git init -q $project; Assert-Exit 'git init' }
+    if (-not (Test-Commit $project)) { Add-Template $project }
     gh repo create $New --private --source $project --remote origin --push; Assert-Exit '저장소 생성'
 } else {
-    gh repo clone $Repo $project; Assert-Exit '저장소 복제'
+    if (-not (Test-Path $project)) { gh repo clone $Repo $project; Assert-Exit '저장소 복제' }
+    elseif (Test-Commit $project) {
+        Write-Host '이미 받은 저장소입니다. 최신 상태로 갱신합니다.'
+        git -C $project pull --ff-only; Assert-Exit 'git pull'
+    }
+    if (-not (Test-Commit $project)) {
+        Write-Host '빈 저장소입니다. 기본 파일을 넣습니다.'
+        Add-Template $project
+        git -C $project push -u origin HEAD; Assert-Exit 'git push'
+    }
 }
-
 # 6. work.cmd 가 기본으로 열 프로젝트 기록
 $name | Out-File (Join-Path $root 'project.txt') -Encoding ascii
 
