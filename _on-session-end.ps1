@@ -19,8 +19,10 @@ if (Get-Process claude -ErrorAction SilentlyContinue) { exit 0 }
 $mutex = New-Object Threading.Mutex($false, 'Local\claude-workspace-kit-end')
 try { $mine = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $mine = $true }
 if (-not $mine) { exit 0 }
-# ZIP 으로 받은 end.cmd 를 직접 실행하면 보안 경고창이 숨은 채로 떠서 멈추므로 cmd.exe 를 거쳐 실행한다
-$end = Join-Path $PSScriptRoot 'end.cmd'
-Start-Process -FilePath $env:ComSpec -ArgumentList "/s /c `"`"$end`" -FromHook`"" -WorkingDirectory $env:USERPROFILE
+# ZIP 으로 받은 end.cmd 는 보안 경고창이 뜬다. 숨은 창에서 바로 실행하면 경고창도 숨으므로,
+# 보이는 PowerShell 을 거쳐 실행해 실행할지 말지를 사용자가 고르게 한다
+$end = (Join-Path $PSScriptRoot 'end.cmd') -replace "'", "''"
+Start-Process -FilePath 'powershell.exe' -WorkingDirectory $env:USERPROFILE `
+    -ArgumentList "-NoProfile -Command `"Start-Process -FilePath '$end' -ArgumentList '-FromHook'`""
 Start-Sleep 5
 $mutex.ReleaseMutex()
