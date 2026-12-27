@@ -1,0 +1,16 @@
+@echo off
+rem usage: go.cmd [OWNER/NAME]  or  go.cmd -new NAME
+rem Runs start.ps1, then work.cmd, so the session always has the cleanup hook.
+setlocal
+set "MODE=-Repo"
+set "R=%~1"
+if /i "%~1"=="-new" (
+    set "MODE=-New"
+    set "R=%~2"
+)
+if not defined R set /p R=GitHub repository (OWNER/NAME):
+if not defined R (echo No repository given. & pause & exit /b 1)
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0start.ps1" %MODE% "%R%"
+if errorlevel 1 (echo Setup failed. & pause & exit /b 1)
+call "%~dp0work.cmd"
