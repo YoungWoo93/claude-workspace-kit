@@ -1,7 +1,7 @@
 ﻿# 공용 PC 작업 환경 시작
-#   기존 저장소:  .\start.ps1 -Repo https://github.com/OWNER/NAME
-#   새 저장소:    .\start.ps1 -New NAME      (비공개로 생성)
-#   도구만 설치:  .\start.ps1 -ToolsOnly
+#   기존 저장소:  .\_setup.ps1 -Repo https://github.com/OWNER/NAME
+#   새 저장소:    .\_setup.ps1 -New NAME      (비공개로 생성)
+#   도구만 설치:  .\_setup.ps1 -ToolsOnly
 param(
     [string]$Repo,
     [string]$New,
@@ -67,10 +67,10 @@ Install-Tool 'git-for-windows/git' '^MinGit-[\d.]+-64-bit\.zip$' (Join-Path $too
 Install-Tool 'cli/cli' '^gh_[\d.]+_windows_amd64\.zip$' (Join-Path $tools 'gh')
 
 # 3. 토큰과 git 설정이 모두 .session 안에만 저장되도록 환경 지정
-. (Join-Path $PSScriptRoot 'env.ps1')
-# work.cmd 로 연 세션에만 적용되는 종료 훅
+. (Join-Path $PSScriptRoot '_env.ps1')
+# go.cmd 로 연 세션에만 적용되는 종료 훅
 $hook = @{ type = 'command'; command = 'powershell.exe'; timeout = 15
-    args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'session-end.ps1')) }
+    args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot '_on-session-end.ps1')) }
 $json = @{ hooks = @{ SessionEnd = @(@{ hooks = @($hook) }) } } | ConvertTo-Json -Depth 8
 [IO.File]::WriteAllText((Join-Path $root 'claude-settings.json'), $json)
 
@@ -121,10 +121,10 @@ if ($New) {
         git -C $project push -u origin HEAD; Assert-Exit 'git push'
     }
 }
-# 6. work.cmd 가 기본으로 열 프로젝트 기록
+# 6. _open-session.cmd 가 기본으로 열 프로젝트 기록
 $name | Out-File (Join-Path $root 'project.txt') -Encoding ascii
 
 Write-Host ''
 Write-Host "준비 완료: $project"
-Write-Host "  작업 시작: 현재 Claude 를 /exit 로 종료한 뒤 $PSScriptRoot\work.cmd 실행"
+Write-Host "  작업 시작: 현재 Claude 를 /exit 로 종료한 뒤 $PSScriptRoot\go.cmd $($me.login)/$name 실행"
 Write-Host "  작업 종료: Claude 를 종료한 뒤 $PSScriptRoot\end.cmd 실행"

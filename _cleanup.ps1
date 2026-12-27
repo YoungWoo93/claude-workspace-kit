@@ -24,7 +24,7 @@ if ($FromHook) { Write-Host 'Claude 세션이 끝났습니다. 계속 작업하�
 Assert-ClaudeClosed
 
 # 2. GitHub 에 올라가지 않은 작업 확인
-. (Join-Path $PSScriptRoot 'env.ps1')
+. (Join-Path $PSScriptRoot '_env.ps1')
 
 # 저장소에 연결된 worktree 목록. 경로의 한글이 깨지지 않도록 UTF-8 로 읽음
 function Get-Worktree([string]$Path) {
