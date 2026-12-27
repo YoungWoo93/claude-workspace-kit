@@ -1,0 +1,32 @@
+# claude-workspace-kit
+
+공용 Windows PC에서 Claude Code와 GitHub 작업 환경을 만들고, 끝나면 개인 정보를 지우는 도구입니다.
+
+## 시작
+
+1. 이 페이지에서 **Code → Download ZIP**으로 받아 사용자 폴더에 압축을 풉니다. Git은 없어도 됩니다.
+2. 압축을 푼 폴더에서 `claude`를 실행하고 로그인합니다.
+3. "`아이디/저장소` 작업 준비해줘" 또는 "새 프로젝트 `이름`으로 만들어줘"라고 요청합니다.
+4. Claude가 알려주는 코드를 시크릿 창의 https://github.com/login/device 에 입력합니다.
+5. Claude를 `/exit`로 종료하고 `work.cmd`를 실행합니다.
+
+프로젝트가 여러 개면 `work.cmd 이름`으로 골라 엽니다. GitHub 비밀번호나 토큰은 대화에 붙여넣지 마세요.
+
+## 종료
+
+1. Claude에게 "작업 종료"라고 말해 진행 상황을 기록하고 푸시합니다.
+2. 모든 Claude 창을 `/exit`로 종료합니다.
+3. `end.cmd`를 실행하고, 표시된 계정과 목록을 확인한 뒤 `DELETE`를 입력합니다.
+4. 브라우저에서 GitHub와 claude.ai를 로그아웃하고, 키트 폴더를 삭제합니다.
+
+푸시하지 않은 작업이 있으면 삭제하지 않고 멈춥니다.
+
+## 삭제 범위
+
+- `projects\`: 받은 코드 전체
+- `.session\`: GitHub 토큰, git 설정, 휴대용 도구
+- `%USERPROFILE%\.claude`, `.claude.json`: 이 Windows 계정의 Claude 로그인과 대화 기록 전체
+- Claude 임시 파일과 캐시
+- 세션 시작 후 추가된 GitHub 자격 증명과 PowerShell 명령 기록
+
+시작 전부터 있던 자격 증명은 건드리지 않습니다. 디스크를 덮어써 복구를 막는 기능은 없습니다. 공용 PC에 남은 키트는 다른 사람이 바꿨을 수 있으니, 매번 새로 받으세요.

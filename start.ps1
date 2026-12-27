@@ -1,0 +1,111 @@
+﻿# 공용 PC 작업 환경 시작
+#   기존 저장소:  .\start.ps1 -Repo https://github.com/OWNER/NAME
+#   새 저장소:    .\start.ps1 -New NAME      (비공개로 생성)
+#   도구만 설치:  .\start.ps1 -ToolsOnly
+param(
+    [string]$Repo,
+    [string]$New,
+    [switch]$ToolsOnly
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$root   = Join-Path $PSScriptRoot '.session'
+$projects = Join-Path $PSScriptRoot 'projects'
+$marker = Join-Path $root 'session.json'
+$tools  = Join-Path $root 'tools'
+
+function Assert-Exit([string]$What) {
+    if ($LASTEXITCODE -ne 0) { throw "$What 실패 (exit $LASTEXITCODE)" }
+}
+
+if (-not $ToolsOnly -and -not ($Repo -xor $New)) { throw '-Repo 또는 -New 중 하나를 지정하세요.' }
+$name = $null
+if ($Repo) {
+    if ($Repo -notmatch '^(?:https://github\.com/)?([\w.-]+)/([\w.-]+?)(?:\.git)?/?$') { throw "저장소 주소 형식이 잘못됐습니다: $Repo" }
+    $Repo = "$($Matches[1])/$($Matches[2])"
+    $name = $Matches[2]
+}
+if ($New) {
+    if ($New -notmatch '^[\w.-]+$') { throw "저장소 이름 형식이 잘못됐습니다: $New" }
+    $name = $New
+}
+
+# 1. 세션 폴더와 시작 시점 기록 (종료할 때 '이번에 생긴 것'만 구분하기 위함)
+if (Test-Path $marker) {
+    Write-Host "기존 세션을 이어서 사용합니다: $root"
+} else {
+    if (Test-Path $root) { throw "$root 폴더가 이미 있지만 이 도구가 만든 것이 아닙니다. 확인 후 다시 실행하세요." }
+    New-Item -ItemType Directory $root | Out-Null
+    $hist = Join-Path $env:APPDATA 'Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt'
+    $histLines = 0
+    if (Test-Path $hist) { $histLines = @(Get-Content $hist -Encoding UTF8).Count }
+    $creds = @(cmdkey /list | ForEach-Object { if ($_ -match '(LegacyGeneric:target=.+)$') { $Matches[1].Trim() } })
+    @{ started = (Get-Date).ToString('s'); historyLines = $histLines; credentials = $creds } |
+        ConvertTo-Json | Out-File $marker -Encoding utf8
+}
+New-Item -ItemType Directory -Force $tools, $projects, (Join-Path $root 'gh') | Out-Null
+
+# 2. 휴대용 Git / GitHub CLI (설치하지 않고 폴더에 풀기만 함, 해시 검증)
+function Install-Tool([string]$RepoName, [string]$Pattern, [string]$Dest) {
+    if (Test-Path $Dest) { return }
+    $rel = Invoke-RestMethod "https://api.github.com/repos/$RepoName/releases/latest" -Headers @{ 'User-Agent' = 'workspace-kit' }
+    $asset = $rel.assets | Where-Object { $_.name -match $Pattern } | Select-Object -First 1
+    if (-not $asset) { throw "$RepoName 에서 설치 파일을 찾지 못했습니다." }
+    if ($asset.digest -notmatch '^sha256:([0-9a-f]{64})$') { throw "$($asset.name) 의 SHA256 정보가 없습니다." }
+    $want = $Matches[1]
+    Write-Host "다운로드: $($asset.name)"
+    $zip = "$Dest.zip"
+    Invoke-WebRequest $asset.browser_download_url -OutFile $zip -UseBasicParsing
+    if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $want) { Remove-Item $zip; throw "$($asset.name) 해시 불일치" }
+    Expand-Archive $zip "$Dest.tmp" -Force
+    Move-Item "$Dest.tmp" $Dest
+    Remove-Item $zip
+}
+Install-Tool 'git-for-windows/git' '^MinGit-[\d.]+-64-bit\.zip$' (Join-Path $tools 'git')
+Install-Tool 'cli/cli' '^gh_[\d.]+_windows_amd64\.zip$' (Join-Path $tools 'gh')
+
+# 3. 토큰과 git 설정이 모두 .session 안에만 저장되도록 환경 지정
+. (Join-Path $PSScriptRoot 'env.ps1')
+git --version; Assert-Exit 'git'
+gh --version | Select-Object -First 1
+if ($ToolsOnly) { return }
+
+# 4. GitHub 로그인 (브라우저 코드 방식: 비밀번호나 토큰을 입력하지 않음)
+if (-not (Test-Path (Join-Path $root 'gh\hosts.yml'))) {
+    Write-Host ''
+    Write-Host '시크릿 창에서 https://github.com/login/device 를 열고 아래 코드를 입력하세요.'
+    gh auth login --hostname github.com --git-protocol https --web --insecure-storage
+    Assert-Exit 'GitHub 로그인'
+}
+gh auth setup-git --hostname github.com; Assert-Exit 'git 인증 연결'
+$me = gh api user | ConvertFrom-Json; Assert-Exit '계정 조회'
+git config --global user.name $me.login
+git config --global user.email "$($me.id)+$($me.login)@users.noreply.github.com"
+git config --global init.defaultBranch main
+Write-Host "GitHub 계정: $($me.login)"
+
+# 5. 저장소 준비
+$project = Join-Path $projects $name
+if (Test-Path $project) {
+    Write-Host '이미 받은 저장소입니다. 최신 상태로 갱신합니다.'
+    git -C $project pull --ff-only; Assert-Exit 'git pull'
+} elseif ($New) {
+    New-Item -ItemType Directory $project | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot 'template\*') $project -Recurse -Force
+    git -C $project init; Assert-Exit 'git init'
+    git -C $project add -A; Assert-Exit 'git add'
+    git -C $project commit -m 'Initial project setup'; Assert-Exit 'git commit'
+    gh repo create $New --private --source $project --remote origin --push; Assert-Exit '저장소 생성'
+} else {
+    gh repo clone $Repo $project; Assert-Exit '저장소 복제'
+}
+
+# 6. work.cmd 가 기본으로 열 프로젝트 기록
+$name | Out-File (Join-Path $root 'project.txt') -Encoding ascii
+
+Write-Host ''
+Write-Host "준비 완료: $project"
+Write-Host "  작업 시작: 현재 Claude 를 /exit 로 종료한 뒤 $PSScriptRoot\work.cmd 실행"
+Write-Host "  작업 종료: Claude 를 종료한 뒤 $PSScriptRoot\end.cmd 실행"
