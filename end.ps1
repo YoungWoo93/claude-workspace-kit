@@ -1,7 +1,7 @@
 ﻿# 공용 PC 작업 종료: 저장 확인 후 개인 정보 삭제
 #   -DiscardWork : 푸시하지 않은 작업이 있어도 삭제
 #   -TestMode    : 격리된 가짜 프로필에서 시험할 때만 사용
-#   -FromHook    : 종료 훅이 띄운 경우. Claude 가 완전히 꺼질 때까지 잠시 기다림
+#   -FromHook    : 종료 훅이 띄운 경우. 안내 문구만 추가로 표시
 param([switch]$DiscardWork, [switch]$FromHook, [switch]$TestMode)
 $ErrorActionPreference = 'Stop'
 
@@ -14,40 +14,84 @@ if (-not (Test-Path $marker)) { Write-Host "세션 정보가 없습니다: $mark
 $session = Get-Content $marker -Raw -Encoding UTF8 | ConvertFrom-Json
 
 # 1. Claude 가 켜져 있으면 지운 파일을 다시 만들므로 중단
-if ($FromHook) {
-    Write-Host 'Claude 세션이 끝났습니다. 계속 작업하려면 이 창을 닫으세요. 아무것도 삭제되지 않습니다.'
-    for ($i = 0; $i -lt 20 -and (Get-Process claude -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+function Assert-ClaudeClosed {
+    if (-not $TestMode -and (Get-Process claude -ErrorAction SilentlyContinue)) {
+        Write-Host 'Claude 가 아직 실행 중입니다. 모든 Claude 창을 /exit 로 종료한 뒤 다시 실행하세요.' -ForegroundColor Yellow
+        exit 1
+    }
 }
-if (-not $TestMode -and (Get-Process claude -ErrorAction SilentlyContinue)) {
-    Write-Host 'Claude 가 아직 실행 중입니다. 모든 Claude 창을 /exit 로 종료한 뒤 다시 실행하세요.' -ForegroundColor Yellow
-    exit 1
-}
+if ($FromHook) { Write-Host 'Claude 세션이 끝났습니다. 계속 작업하려면 이 창을 닫으세요. 아무것도 삭제되지 않습니다.' }
+Assert-ClaudeClosed
 
 # 2. GitHub 에 올라가지 않은 작업 확인
 . (Join-Path $PSScriptRoot 'env.ps1')
-$problems = @()
-foreach ($d in Get-ChildItem $projects -Force) {
-    if (-not (Test-Path (Join-Path $d.FullName '.git'))) { $problems += "$($d.Name): Git 저장소가 아니어서 GitHub 에 없음"; continue }
-    $p = $d.FullName
-    $dirty = @(git -C $p status --porcelain)
-    if ($LASTEXITCODE -ne 0) { $problems += "$($d.Name): git 상태를 확인할 수 없음"; continue }
-    if ($dirty.Count) { $problems += "$($d.Name): 커밋하지 않은 변경 $($dirty.Count)개" }
-    $ahead = @(git -C $p log --branches HEAD --not --remotes --oneline)
-    if ($LASTEXITCODE -ne 0) { $problems += "$($d.Name): 커밋 상태를 확인할 수 없음" }
-    elseif ($ahead.Count) { $problems += "$($d.Name): 푸시하지 않은 커밋 $($ahead.Count)개" }
-    $stash = @(git -C $p stash list)
-    if ($stash.Count) { $problems += "$($d.Name): stash $($stash.Count)개" }
-    $ignored = @(git -C $p status --porcelain --ignored | Where-Object { $_ -like '!!*' })
-    if ($ignored.Count) {
-        Write-Host "$($d.Name): 아래 항목은 GitHub 에 없으며 함께 삭제됩니다."
-        $ignored | ForEach-Object { Write-Host "  $($_.Substring(3))" }
+
+# 저장소에 연결된 worktree 목록. 경로의 한글이 깨지지 않도록 UTF-8 로 읽음
+function Get-Worktree([string]$Path) {
+    $old = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = New-Object Text.UTF8Encoding($false)
+        $lines = @(git -C $Path worktree list --porcelain)
+        if ($LASTEXITCODE -ne 0) { throw 'git worktree list 실패' }
+    } finally { [Console]::OutputEncoding = $old }
+    $item = $null
+    foreach ($line in $lines) {
+        if ($line -like 'worktree *') {
+            if ($item) { $item }
+            $item = [pscustomobject]@{ Path = $line.Substring(9).Replace('/', '\'); Bare = $false; Prunable = $false }
+        }
+        elseif ($line -eq 'bare') { $item.Bare = $true }
+        elseif ($line -like 'prunable*') { $item.Prunable = $true }
+    }
+    if ($item) { $item }
+}
+
+# 작업 폴더 하나를 검사해 문제를 문자열로 반환
+function Get-FolderProblem([string]$Path, [string]$Label, [bool]$ShowIgnored) {
+    $dirty = @(git -C $Path status --porcelain)
+    if ($LASTEXITCODE -ne 0) { "${Label}: git 상태를 확인할 수 없음"; return }
+    if ($dirty.Count) { "${Label}: 커밋하지 않은 변경 $($dirty.Count)개" }
+    $ahead = @(git -C $Path log --branches HEAD --not --remotes --oneline)
+    if ($LASTEXITCODE -ne 0) { "${Label}: 커밋 상태를 확인할 수 없음" }
+    elseif ($ahead.Count) { "${Label}: 푸시하지 않은 커밋 $($ahead.Count)개" }
+    if ($ShowIgnored) {
+        $ignored = @(git -C $Path status --porcelain --ignored | Where-Object { $_ -like '!!*' })
+        if ($ignored.Count) {
+            Write-Host "${Label}: 아래 항목은 GitHub 에 없으며 함께 삭제됩니다."
+            $ignored | ForEach-Object { Write-Host "  $($_.Substring(3))" }
+        }
     }
 }
-if ($problems.Count) {
+
+function Get-Problem([bool]$ShowIgnored) {
+    $seen = @{}
+    foreach ($d in Get-ChildItem $projects -Force) {
+        if (-not (Test-Path -LiteralPath (Join-Path $d.FullName '.git'))) { "$($d.Name): Git 저장소가 아니어서 GitHub 에 없음"; continue }
+        if (-not $seen[$d.FullName]) {
+            $seen[$d.FullName] = $true
+            Get-FolderProblem $d.FullName $d.Name $ShowIgnored
+        }
+        $stash = @(git -C $d.FullName stash list)
+        if ($stash.Count) { "$($d.Name): stash $($stash.Count)개" }
+        try { $trees = @(Get-Worktree $d.FullName) } catch { "$($d.Name): worktree 목록을 확인할 수 없음"; continue }
+        foreach ($w in $trees) {
+            if ($w.Bare -or $w.Prunable -or $seen[$w.Path]) { continue }
+            $seen[$w.Path] = $true
+            $label = "$($d.Name) worktree $($w.Path)"
+            if (Test-Path -LiteralPath $w.Path) { Get-FolderProblem $w.Path $label $ShowIgnored }
+            else { "${label}: 폴더를 확인할 수 없음" }
+        }
+    }
+}
+
+function Assert-Saved([bool]$ShowIgnored) {
+    $problems = @(Get-Problem $ShowIgnored)
+    if (-not $problems.Count) { return }
     Write-Host '저장되지 않은 작업이 있습니다:' -ForegroundColor Yellow
     $problems | ForEach-Object { Write-Host "  $_" }
     if (-not $DiscardWork) { Write-Host '커밋과 푸시를 마친 뒤 다시 실행하세요. 아무것도 삭제하지 않았습니다.'; exit 1 }
 }
+Assert-Saved $true
 
 # 3. 삭제 대상 표시 후 확인
 $targets = @(
@@ -78,6 +122,10 @@ $targets  | ForEach-Object { Write-Host "  $_" }
 $newCreds | ForEach-Object { Write-Host "  자격 증명: $_" }
 Write-Host '이 Windows 계정의 Claude 기록 전체가 지워집니다. 위 Claude 계정이 본인인지 확인하세요.'
 if ((Read-Host '삭제하려면 DELETE 입력') -cne 'DELETE') { Write-Host '취소했습니다.'; exit 1 }
+
+# 창을 띄워 둔 사이에 다시 작업했을 수 있으므로 삭제 직전에 한 번 더 확인
+Assert-ClaudeClosed
+Assert-Saved $false
 
 # 4. 삭제
 $claude = Get-Command claude -ErrorAction SilentlyContinue
