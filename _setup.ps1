@@ -91,9 +91,13 @@ if (-not (Test-Path (Join-Path $root 'gh\hosts.yml'))) {
     if (-not [Console]::IsInputRedirected -and (Copy-Text 'https://github.com/login/device')) {
         Write-Host '주소를 클립보드에 복사했습니다. 시크릿 창에 붙여넣은 뒤 여기서 Enter 를 누르면 코드가 복사됩니다.'
         $null = Read-Host
-        Write-Host '코드를 붙여넣어 승인한 뒤 Enter 를 누르세요. 일반 브라우저 창이 열리면 닫으세요.'
+        Write-Host '코드를 붙여넣어 승인한 뒤 Enter 를 누르세요. 브라우저 창은 열리지 않습니다.'
     }
+    # 공용 PC 의 일반 브라우저에 로그인하지 않도록, gh 가 여는 브라우저를 아무것도 안 하는 명령으로 바꾼다
+    $oldBrowser = $env:GH_BROWSER
+    $env:GH_BROWSER = 'cmd /c rem'
     gh auth login --hostname github.com --git-protocol https --web --clipboard --insecure-storage
+    $env:GH_BROWSER = $oldBrowser
     Assert-Exit 'GitHub 로그인'
 }
 gh auth setup-git --hostname github.com; Assert-Exit 'git 인증 연결'
