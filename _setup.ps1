@@ -5,7 +5,8 @@
 param(
     [string]$Repo,
     [string]$New,
-    [switch]$ToolsOnly
+    [switch]$ToolsOnly,
+    [switch]$FromGo    # go.cmd 가 이어서 작업 세션을 여는 경우
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -18,6 +19,10 @@ $tools  = Join-Path $root 'tools'
 
 function Assert-Exit([string]$What) {
     if ($LASTEXITCODE -ne 0) { throw "$What 실패 (exit $LASTEXITCODE)" }
+}
+# 클립보드를 못 쓰는 환경이어도 준비는 계속한다
+function Copy-Text([string]$Text) {
+    try { Set-Clipboard -Value $Text; return $true } catch { return $false }
 }
 
 if (-not $ToolsOnly -and -not ($Repo -xor $New)) { throw '-Repo 또는 -New 중 하나를 지정하세요.' }
@@ -82,7 +87,13 @@ if ($ToolsOnly) { return }
 if (-not (Test-Path (Join-Path $root 'gh\hosts.yml'))) {
     Write-Host ''
     Write-Host '시크릿 창에서 https://github.com/login/device 를 열고 아래 코드를 입력하세요.'
-    gh auth login --hostname github.com --git-protocol https --web --insecure-storage
+    # Claude 가 실행하면 입력을 받을 수 없으므로 URL 단계는 건너뛰고 코드만 복사
+    if (-not [Console]::IsInputRedirected -and (Copy-Text 'https://github.com/login/device')) {
+        Write-Host '주소를 클립보드에 복사했습니다. 시크릿 창에 붙여넣은 뒤 여기서 Enter 를 누르면 코드가 복사됩니다.'
+        $null = Read-Host
+        Write-Host '코드를 붙여넣어 승인한 뒤 Enter 를 누르세요. 일반 브라우저 창이 열리면 닫으세요.'
+    }
+    gh auth login --hostname github.com --git-protocol https --web --clipboard --insecure-storage
     Assert-Exit 'GitHub 로그인'
 }
 gh auth setup-git --hostname github.com; Assert-Exit 'git 인증 연결'
@@ -128,3 +139,11 @@ Write-Host ''
 Write-Host "준비 완료: $project"
 Write-Host "  작업 시작: 현재 Claude 를 /exit 로 종료한 뒤 $PSScriptRoot\go.cmd $($me.login)/$name 실행"
 Write-Host "  작업 종료: Claude 를 종료한 뒤 $PSScriptRoot\end.cmd 실행"
+if (-not $FromGo) {
+    $go = Join-Path $PSScriptRoot 'go.cmd'
+    # 경로에 공백이나 특수문자가 있으면 PowerShell 에서 실행되는 형태로 감싼다
+    if ($go -match '[^\w.:\\-]') { $go = "& '$($go -replace "'", "''")'" }
+    if (Copy-Text "$go $($me.login)/$name") {
+        Write-Host '작업 시작 명령을 클립보드에 복사했습니다. /exit 후 PowerShell 에 붙여넣으세요.'
+    }
+}

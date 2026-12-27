@@ -11,6 +11,6 @@ if /i "%~1"=="-new" (
 if not defined R set /p R=GitHub repository (OWNER/NAME):
 if not defined R (echo No repository given. & pause & exit /b 1)
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0_setup.ps1" %MODE% "%R%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0_setup.ps1" %MODE% "%R%" -FromGo
 if errorlevel 1 (echo Setup failed. & pause & exit /b 1)
 call "%~dp0_open-session.cmd"
