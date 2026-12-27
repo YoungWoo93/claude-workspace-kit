@@ -65,11 +65,15 @@ function Get-FolderProblem([string]$Path, [string]$Label, [bool]$ShowIgnored) {
 
 function Get-Problem([bool]$ShowIgnored) {
     $seen = @{}
-    foreach ($d in Get-ChildItem $projects -Force) {
+    $folders = @(Get-ChildItem $projects -Force)
+    # 키트 자체를 고쳤을 수 있으므로 함께 검사 (ZIP 으로 받은 키트는 .git 이 없어 제외)
+    if (Test-Path -LiteralPath (Join-Path $PSScriptRoot '.git')) { $folders += Get-Item -LiteralPath $PSScriptRoot -Force }
+    foreach ($d in $folders) {
         if (-not (Test-Path -LiteralPath (Join-Path $d.FullName '.git'))) { "$($d.Name): Git 저장소가 아니어서 GitHub 에 없음"; continue }
         if (-not $seen[$d.FullName]) {
             $seen[$d.FullName] = $true
-            Get-FolderProblem $d.FullName $d.Name $ShowIgnored
+            # 키트의 제외 파일(.session, projects)은 아래 삭제 목록에 따로 표시됨
+            Get-FolderProblem $d.FullName $d.Name ($ShowIgnored -and $d.FullName -ne $PSScriptRoot)
         }
         $stash = @(git -C $d.FullName stash list)
         if ($stash.Count) { "$($d.Name): stash $($stash.Count)개" }
